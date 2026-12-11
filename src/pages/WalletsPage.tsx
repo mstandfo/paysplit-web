@@ -19,6 +19,29 @@ const schema = z.object({
 })
 type V = z.infer<typeof schema>
 
+function walletTone(category: string) {
+  const name = category.toLowerCase()
+  if (/emergency|buffer|health/.test(name)) return 'blue'
+  if (/vacation|travel|trip/.test(name)) return 'dark'
+  return 'light'
+}
+
+function WalletIcon({ category }: { category: string }) {
+  const name = category.toLowerCase()
+  if (/vacation|travel|trip/.test(name)) return (
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="m16 3 3 2v8l7 4v3l-7-2v7l3 2v2l-6-1-6 1v-2l3-2v-7l-7 2v-3l7-4V5l3-2Z" /></svg>
+  )
+  if (/emergency|buffer|health/.test(name)) return (
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 17h5l3-7 5 13 3-7h6" /><rect x="3" y="4" width="26" height="24" rx="6" /></svg>
+  )
+  if (/investment|wealth/.test(name)) return (
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 11V8a7 7 0 0 1 14 0v3M5 12h22l2 15H3l2-15Z" /><path d="m16 12 4 4-4 4-4-4 4-4Z" /></svg>
+  )
+  return (
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="7" width="24" height="19" rx="4" /><path d="M4 12h24M20 18h4" /></svg>
+  )
+}
+
 function WalletForm({ wallet, onDone }: { wallet: Wallet | null; onDone: () => void }) {
   const qc = useQueryClient()
   const [err, setErr] = useState('')
@@ -110,23 +133,24 @@ export default function WalletsPage() {
       </div>
       {err && <div className="errbox" role="alert" style={{ marginBottom: 16 }}>{err}</div>}
       {!wallets.data.length ? <Card><Empty title="No wallets yet">Create a wallet to save part of your salary automatically.</Empty></Card> : (
-        <div className="grid">
+        <div className="wallet-list">
           {wallets.data.map((w) => (
-            <article key={w.id} className="panel wallet" style={{ borderTop: `5px solid ${w.accentHex}` }}>
-              <h2 style={{ color: '#101828', fontSize: 17 }}>{w.name}</h2>
-              <span className="badge">{w.category.name}</span>
-              <p className="big" style={{ marginTop: 10 }}>{naira(w.balance)}</p>
-              {w.targetAmount ? (
-                <>
-                  <progress value={w.progressPercent} max={100} aria-label={`${w.name} goal progress`} style={{ width: '100%' }} />
-                  <p className="muted">{w.progressPercent}% of {naira(w.targetAmount)}</p>
-                </>
-              ) : <p className="muted">No target amount</p>}
-              <div className="actions">
-                <button type="button" className="btn small ghost" onClick={() => setMoving(w)}>Move back</button>
-                <button type="button" className="btn small ghost" onClick={() => setEditing(w)}>Edit</button>
-                <button type="button" className="btn small danger" onClick={() => { if (confirm(`Delete wallet "${w.name}"?`)) { setErr(''); del.mutate(w.id) } }}>Delete</button>
+            <article key={w.id} className="wallet-row" data-tone={walletTone(w.category.name)}>
+              <span className="wallet-icon"><WalletIcon category={w.category.name} /></span>
+              <div className="wallet-label">
+                <h2>{w.name}</h2>
+                <span>{w.category.name}</span>
               </div>
+              <strong className="wallet-balance">{naira(w.balance)}</strong>
+              <details className="wallet-options">
+                <summary aria-label={`Options for ${w.name}`}>⋯</summary>
+                <div className="wallet-options-menu">
+                  {w.targetAmount ? <div className="wallet-goal"><span>{w.progressPercent}% of {naira(w.targetAmount)}</span><progress value={w.progressPercent} max={100} aria-label={`${w.name} goal progress`} /></div> : null}
+                  <button type="button" onClick={() => setMoving(w)}>Move back</button>
+                  <button type="button" onClick={() => setEditing(w)}>Edit</button>
+                  <button type="button" className="wallet-delete" onClick={() => { if (confirm(`Delete wallet "${w.name}"?`)) { setErr(''); del.mutate(w.id) } }}>Delete</button>
+                </div>
+              </details>
             </article>
           ))}
         </div>

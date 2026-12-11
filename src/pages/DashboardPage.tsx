@@ -75,8 +75,8 @@ export default function DashboardPage() {
         {base ? (
           <>
             <div className="bar" role="img" aria-label={`${naira(d.partition.toWallets)} to wallets, ${naira(d.partition.toBeneficiaries)} to beneficiaries, ${naira(d.partition.remaining)} remaining`}>
-              <span style={{ width: `${pct(d.partition.toWallets)}%`, background: '#12b76a' }} />
-              <span style={{ width: `${pct(d.partition.toBeneficiaries)}%`, background: '#0a6fd0' }} />
+              <span style={{ width: `${pct(d.partition.toWallets)}%`, background: 'var(--green-accent)' }} />
+              <span style={{ width: `${pct(d.partition.toBeneficiaries)}%`, background: 'var(--blue-500)' }} />
             </div>
             <ul className="list">
               <li><span>To wallets</span><strong>{naira(d.partition.toWallets)}</strong></li>

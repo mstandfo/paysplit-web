@@ -10,13 +10,14 @@ import SettingsPage from './pages/SettingsPage'
 import SplitRulesPage from './pages/SplitRulesPage'
 import WalletsPage from './pages/WalletsPage'
 import TransactionsPage from './pages/TransactionsPage'
+import LandingPage from './pages/LandingPage'
 
 const Protected = () => (tokenStore.get() ? <Outlet /> : <Navigate to="/login" replace />)
 
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
+      <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/signup" element={<SignupPage />} />
       <Route element={<Protected />}>
