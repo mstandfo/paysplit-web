@@ -1,3 +1,6 @@
+Video Demo 
+https://www.loom.com/share/0e4e43e4ed0c4cbebb617df185a33456
+
 # PaySplit Web
 
 PaySplit is a salary management web app for planning how income is divided between savings wallets and external bank beneficiaries. Users can set up salary details, create split rules, and review wallet balances and transaction activity.
