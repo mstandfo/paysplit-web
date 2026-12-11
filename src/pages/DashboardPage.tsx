@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from '../api/client'
-import type { Dashboard, Page, Tx, Wallet } from '../api/types'
+import { api, apiBlob } from '../api/client'
+import type { AppNotification, Dashboard, Page, Tx, Wallet } from '../api/types'
 import { Card, Empty, ErrorBox, Spinner } from '../components/common'
 import { IncomeForm } from '../components/IncomeForm'
+import { Modal } from '../components/more'
 import { naira, toKobo } from '../lib/format'
 
 type Range = '7' | '30' | '90'
@@ -180,7 +181,14 @@ export default function DashboardPage() {
   const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api<Dashboard>('/dashboard/summary') })
   const tx = useQuery({ queryKey: ['transactions', 'recent'], queryFn: () => api<Page<Tx>>('/transactions?limit=100') })
   const wallets = useQuery({ queryKey: ['wallets'], queryFn: () => api<Wallet[]>('/wallets') })
+  const notifications = useQuery({ queryKey: ['notifications', 'dashboard'], queryFn: () => api<Page<AppNotification> & { unreadCount: number }>('/notifications?page=1&limit=3') })
   const [editIncome, setEditIncome] = useState(false)
+  const [accountDetailsOpen, setAccountDetailsOpen] = useState(false)
+  const [setupOpen, setSetupOpen] = useState(false)
+  const [balanceVisible, setBalanceVisible] = useState(true)
+  const [notificationIndex, setNotificationIndex] = useState(0)
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
   const [range, setRange] = useState<Range>('30')
 
   if (q.isLoading) return <Spinner />
@@ -188,8 +196,57 @@ export default function DashboardPage() {
 
   const data = q.data
   const cl = data.onboarding.setupChecklist
+  const firstName = data.firstName
+  const now = new Date()
+  const greeting = now.getHours() < 12 ? 'Good Morning' : now.getHours() < 17 ? 'Good Afternoon' : 'Good Evening'
+  const greetingDate = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  const walletTotal = wallets.data?.reduce((sum, wallet) => sum + wallet.balance, 0) ?? 0
+  const targetWallets = wallets.data?.filter((wallet) => wallet.targetAmount != null).length ?? 0
+  const account = data.salaryAccount
+  const dashboardNotifications = notifications.data?.data ?? []
+  const activeNotification = dashboardNotifications[notificationIndex] ?? dashboardNotifications[0]
+  const exportStatement = async () => {
+    setExporting(true); setExportError('')
+    try {
+      const blob = await apiBlob('/transactions/export')
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url; anchor.download = 'paysplit-statement.csv'; anchor.click()
+      URL.revokeObjectURL(url)
+    } catch (error) { setExportError(error instanceof Error ? error.message : 'Export failed') }
+    finally { setExporting(false) }
+  }
 
   return <div className="dashboard-view">
+    <section className="dashboard-intro">
+      <div className="dashboard-hero">
+        <div className="dashboard-greeting"><h1>{greeting}, {firstName}!</h1><p>{greetingDate}</p></div>
+        <article className="dashboard-notification">
+          <header><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" /></svg>Notification</span><Link to="/notifications">View <Arrow /></Link></header>
+          {notifications.isLoading ? <p>Loading your latest update…</p> : activeNotification ? <p><strong>{activeNotification.title}</strong> {activeNotification.body}</p> : <p>You’re all caught up. Your latest account updates will appear here.</p>}
+          {dashboardNotifications.length > 1 && <span className="dashboard-notification-dots" aria-label="Choose notification">{dashboardNotifications.map((notification, index) => <button key={notification.id} type="button" className={index === notificationIndex ? 'active' : ''} aria-label={`Show notification ${index + 1}`} aria-pressed={index === notificationIndex} onClick={() => setNotificationIndex(index)} />)}</span>}
+        </article>
+        <div className="dashboard-hero-actions">
+          <button className="dashboard-export" type="button" disabled={exporting} onClick={exportStatement}>{exporting ? 'Exporting…' : 'Export'}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" /></svg></button>
+          <Link className="dashboard-create-wallet" to="/wallets"><span aria-hidden="true">＋</span> Create Wallet</Link>
+        </div>
+      </div>
+      {exportError && <div className="dashboard-export-error" role="alert">{exportError}</div>}
+      <div className="dashboard-summary">
+        <section className="dashboard-balance-summary">
+          <span>Salary Account Balance</span>
+          <div className="dashboard-balance-line"><strong>{balanceVisible ? naira(account.balance) : '••••••••'}</strong><button type="button" aria-label={balanceVisible ? 'Hide salary account balance' : 'Show salary account balance'} onClick={() => setBalanceVisible(!balanceVisible)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg></button></div>
+          <div className="dashboard-balance-detail"><span>{account.maskedAccountNumber || 'Salary account details'}</span><button type="button" onClick={() => setAccountDetailsOpen(true)}>View Account Details</button></div>
+          {account.status === 'not_issued' && <button type="button" className="dashboard-issue-account" onClick={() => setSetupOpen(true)}>Complete onboarding to get your account</button>}
+        </section>
+        <Link className="dashboard-stat-card" to="/split-rules"><span>Split Allocation <Arrow /></span><strong>{naira(data.splitAllocation.amount)}</strong><small>{data.splitAllocation.activeRules} Split running <em>↑ {data.splitAllocation.percentOfSalary}% of Salary</em></small></Link>
+        <Link className="dashboard-stat-card" to="/wallets"><span>Total in Wallets <Arrow /></span><strong>{naira(walletTotal)}</strong><small>{data.wallets.activeCount} Active wallets <em>{targetWallets} Target wallets</em></small></Link>
+        <Link className="dashboard-stat-card" to="/split-rules"><span>Expected Next Split Run <Arrow /></span><strong>{data.nextSplitRun.date ? new Date(data.nextSplitRun.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Not scheduled'}</strong><small>Fund Status: <em className="dashboard-fund-status">{data.nextSplitRun.fundStatus.replace(/_/g, ' ')}</em></small></Link>
+      </div>
+    </section>
+
+    {!cl.completed && <section className="dashboard-onboarding-banner"><span className="dashboard-onboarding-icon" aria-hidden="true">✓</span><div><strong>Complete Onboarding</strong><p>Verify your account to unlock splitting and get a dedicated account number.</p></div><button type="button" onClick={() => setSetupOpen(true)}>Complete Onboarding <Arrow /></button></section>}
+
     <div className="dashboard-panels">
       <CashFlowPanel baseline={data.partition.baselineSalary} transactions={tx.data?.data ?? []} range={range} onRangeChange={setRange} />
       <PartitionPanel data={data} />
@@ -197,8 +254,22 @@ export default function DashboardPage() {
       <WalletsPanel wallets={wallets.data ?? []} loading={wallets.isLoading} error={wallets.error} onRetry={() => wallets.refetch()} />
     </div>
 
-    {(!data.income || editIncome) ? <Card title="Salary income" className="mb"><IncomeForm income={data.income} onDone={() => setEditIncome(false)} /></Card> : <Card title="Salary income" className="mb"><p><strong>{data.income.employerName}</strong> · {naira(data.income.monthlyAmount)} · payday on day {data.income.paydayDay}</p><button type="button" className="btn small" onClick={() => setEditIncome(true)}>Edit</button></Card>}
-    {!cl.completed && <Card title={`Finish setting up (${data.onboarding.progress.percent}%)`} className="mb"><progress value={data.onboarding.progress.percent} max={100} aria-label="Setup progress" style={{ width: '100%' }} /><ul className="list"><li><span>Salary &amp; payday</span>{cl.salaryDateSet ? <span className="badge ok">Done</span> : <button type="button" className="btn small" onClick={() => setEditIncome(true)}>Set up</button>}</li><li><span>Create a wallet</span>{cl.hasWallet ? <span className="badge ok">Done</span> : <Link to="/wallets">Go</Link>}</li><li><span>Add a beneficiary</span>{cl.hasBeneficiary ? <span className="badge ok">Done</span> : <Link to="/beneficiaries">Go</Link>}</li><li><span>Create a split rule</span>{cl.hasSplitRule ? <span className="badge ok">Done</span> : <Link to="/split-rules">Go</Link>}</li></ul></Card>}
-    <SandboxTools />
+    {import.meta.env.DEV && <SandboxTools />}
+    <Modal open={editIncome} title="Salary income" onClose={() => setEditIncome(false)}><IncomeForm income={data.income} onDone={() => setEditIncome(false)} /></Modal>
+    <Modal open={accountDetailsOpen} title="Salary account details" onClose={() => setAccountDetailsOpen(false)}>
+      <dl className="dl"><div><dt>Account Number</dt><dd>{account.accountNumber ?? account.maskedAccountNumber ?? 'Not issued'}</dd></div><div><dt>Account Name</dt><dd>{account.accountName || firstName}</dd></div><div><dt>Bank Name</dt><dd>{account.bankName || 'Not issued'}</dd></div><div><dt>Balance</dt><dd>{naira(account.balance)}</dd></div></dl>
+      {data.income && <p className="dashboard-income-summary"><strong>{data.income.employerName}</strong><span>{naira(data.income.monthlyAmount)} monthly · payday on day {data.income.paydayDay}</span><button type="button" className="btn small ghost" onClick={() => { setAccountDetailsOpen(false); setEditIncome(true) }}>Edit salary details</button></p>}
+      {!data.income && <button type="button" className="btn small" onClick={() => { setAccountDetailsOpen(false); setEditIncome(true) }}>Set up salary</button>}
+    </Modal>
+    {setupOpen && <div className="dashboard-setup-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setSetupOpen(false) }}><aside className="dashboard-setup-drawer" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+      <header><h2 id="setup-title">Complete Onboarding</h2><button type="button" aria-label="Close onboarding panel" onClick={() => setSetupOpen(false)}>×</button></header>
+      <div className="dashboard-setup-progress"><div><strong>Complete your account setup</strong><span>{data.onboarding.progress.percent}%</span></div><p>Verify your account to upgrade to a Tier 2 account and unlock splitting.</p><progress value={data.onboarding.progress.percent} max="100" aria-label="Onboarding completion" /></div>
+      <div className="dashboard-setup-steps">
+        <article><span className={data.onboarding.emailVerified ? 'done' : ''}>{data.onboarding.emailVerified ? '✓' : '1'}</span><div><strong>Signup Account</strong><small>Create your PaySplit account</small></div>{data.onboarding.emailVerified && <em>Done</em>}</article>
+        <article><span className={data.onboarding.progress.kycCompleted ? 'done' : ''}>{data.onboarding.progress.kycCompleted ? '✓' : '2'}</span><div><strong>Complete KYC</strong><small>Verify with a government-issued ID</small></div>{!data.onboarding.progress.kycCompleted && <Link to="/kyc" onClick={() => setSetupOpen(false)}>Start</Link>}</article>
+        <article><span className={cl.salaryDateSet ? 'done' : ''}>{cl.salaryDateSet ? '✓' : '3'}</span><div><strong>Setup Checklist</strong><small>Add salary source and set up your first rule.</small></div>{!cl.salaryDateSet && <button type="button" onClick={() => { setSetupOpen(false); setEditIncome(true) }}>Start</button>}</article>
+        <article><span className={cl.hasWallet ? 'done' : ''}>{cl.hasWallet ? '✓' : '4'}</span><div><strong>Create a wallet</strong><small>Save a portion of your salary.</small></div>{!cl.hasWallet && <Link to="/wallets" onClick={() => setSetupOpen(false)}>Start</Link>}</article>
+      </div>
+    </aside></div>}
   </div>
 }
