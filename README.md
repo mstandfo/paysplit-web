@@ -1,4 +1,4 @@
-Video Demo 
+Short Demo video:
 https://www.loom.com/share/0e4e43e4ed0c4cbebb617df185a33456
 
 # PaySplit Web
